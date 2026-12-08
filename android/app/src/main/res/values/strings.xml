@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_label">YouTube Screen Time Guard</string>
+    <string name="accessibility_service_description">Monitors when YouTube is actively open in the foreground and enforces parent-configured daily screen-time limits and sleeping hours.</string>
+</resources>
