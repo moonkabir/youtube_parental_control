@@ -12,7 +12,8 @@ import java.time.ZonedDateTime
 
 enum class NativeBlockReason {
     DAILY_LIMIT_REACHED,
-    SLEEP_HOURS
+    SLEEP_HOURS,
+    SESSION_BREAK
 }
 
 sealed class NativeRestrictionStatus {
@@ -43,6 +44,9 @@ class NativeControlStore(context: Context) {
             .putBoolean(KEY_SLEEP_POLICY_ENABLED, args["isSleepScheduleEnabled"] as? Boolean ?: true)
             .putBoolean(KEY_PIN_ENABLED, args["isPinEnabled"] as? Boolean ?: false)
             .putBoolean(KEY_STEALTH_MODE_ENABLED, args["stealthModeEnabled"] as? Boolean ?: true)
+            .putBoolean(KEY_SESSION_LIMIT_ENABLED, args["isSessionLimitEnabled"] as? Boolean ?: true)
+            .putInt(KEY_MAX_SESSION_MINUTES, ((args["maxSessionMinutes"] as? Number)?.toInt() ?: 120).coerceIn(15, 240))
+            .putInt(KEY_BREAK_DURATION_MINUTES, ((args["breakDurationMinutes"] as? Number)?.toInt() ?: 15).coerceIn(5, 60))
             .putInt(KEY_SLEEP_START_H, (args["sleepStartHour"] as? Number)?.toInt() ?: 23)
             .putInt(KEY_SLEEP_START_M, (args["sleepStartMinute"] as? Number)?.toInt() ?: 0)
             .putInt(KEY_SLEEP_END_H, (args["sleepEndHour"] as? Number)?.toInt() ?: 7)
@@ -102,11 +106,44 @@ class NativeControlStore(context: Context) {
             }
         )
 
-        prefs.edit()
+        val editor = prefs.edit()
             .putString(KEY_DAILY_TOTALS_JSON, totals.toString())
             .putString("${KEY_SESSIONS_PREFIX}$dateIso", sessions.toString())
             .putLong("${KEY_LAST_ACCOUNTED_PREFIX}$dateIso", sessionEndEpochMs)
-            .apply()
+
+        val breakActive = prefs.getLong(KEY_BREAK_ENDS_EPOCH_MS, 0L) > sessionEndEpochMs
+        if (!breakActive && source == "ACCESSIBILITY_SESSION" && prefs.getBoolean(KEY_SESSION_LIMIT_ENABLED, true)) {
+            val updatedContinuous = prefs.getLong(KEY_CONTINUOUS_WATCH_SEC, 0L) + deltaSeconds
+            editor.putLong(KEY_CONTINUOUS_WATCH_SEC, updatedContinuous)
+        }
+        editor.apply()
+    }
+
+    @Synchronized
+    fun onYouTubeSessionStarted(nowEpochMs: Long = System.currentTimeMillis()) {
+        val breakEnds = prefs.getLong(KEY_BREAK_ENDS_EPOCH_MS, 0L)
+        if (breakEnds > 0L && nowEpochMs >= breakEnds) {
+            prefs.edit()
+                .putLong(KEY_BREAK_ENDS_EPOCH_MS, 0L)
+                .putLong(KEY_CONTINUOUS_WATCH_SEC, 0L)
+                .putLong(KEY_LAST_WATCH_ENDED_MS, 0L)
+                .apply()
+            return
+        }
+
+        val lastEnded = prefs.getLong(KEY_LAST_WATCH_ENDED_MS, 0L)
+        val breakMs = prefs.getInt(KEY_BREAK_DURATION_MINUTES, 15).coerceIn(5, 60) * 60_000L
+        if (lastEnded > 0L && (nowEpochMs - lastEnded) >= breakMs) {
+            prefs.edit()
+                .putLong(KEY_CONTINUOUS_WATCH_SEC, 0L)
+                .putLong(KEY_LAST_WATCH_ENDED_MS, 0L)
+                .apply()
+        }
+    }
+
+    @Synchronized
+    fun onYouTubeSessionStopped(nowEpochMs: Long = System.currentTimeMillis()) {
+        prefs.edit().putLong(KEY_LAST_WATCH_ENDED_MS, nowEpochMs).apply()
     }
 
     @Synchronized
@@ -126,6 +163,9 @@ class NativeControlStore(context: Context) {
             .putString(KEY_DAILY_TOTALS_JSON, totals.toString())
             .remove("${KEY_SESSIONS_PREFIX}$dateIso")
             .putLong("${KEY_LAST_ACCOUNTED_PREFIX}$dateIso", System.currentTimeMillis())
+            .putLong(KEY_CONTINUOUS_WATCH_SEC, 0L)
+            .putLong(KEY_LAST_WATCH_ENDED_MS, 0L)
+            .putLong(KEY_BREAK_ENDS_EPOCH_MS, 0L)
             .apply()
     }
 
@@ -135,7 +175,11 @@ class NativeControlStore(context: Context) {
         prefs.all.keys
             .filter { it.startsWith(KEY_SESSIONS_PREFIX) || it.startsWith(KEY_LAST_ACCOUNTED_PREFIX) }
             .forEach { editor.remove(it) }
-        editor.remove(KEY_DAILY_TOTALS_JSON).apply()
+        editor.remove(KEY_DAILY_TOTALS_JSON)
+            .putLong(KEY_CONTINUOUS_WATCH_SEC, 0L)
+            .putLong(KEY_LAST_WATCH_ENDED_MS, 0L)
+            .putLong(KEY_BREAK_ENDS_EPOCH_MS, 0L)
+            .apply()
     }
 
     @Synchronized
@@ -160,10 +204,17 @@ class NativeControlStore(context: Context) {
             )
         }
 
+        val nowMs = System.currentTimeMillis()
+        val effectiveContinuous = getEffectiveContinuousWatchSeconds(nowMs)
+        val rawBreakEnds = prefs.getLong(KEY_BREAK_ENDS_EPOCH_MS, 0L)
+        val activeBreakEnds = if (rawBreakEnds > nowMs) rawBreakEnds else 0L
+
         return mapOf(
             "todayUsedSeconds" to totalsObj.optLong(todayIso, 0L),
             "dailyTotals" to totalsMap,
-            "todaySessions" to sessionsList
+            "todaySessions" to sessionsList,
+            "continuousWatchSeconds" to effectiveContinuous,
+            "breakEndsAtEpochMs" to activeBreakEnds
         )
     }
 
@@ -188,6 +239,28 @@ class NativeControlStore(context: Context) {
         val limitMinutes = limitMinutesForWeekday(now.dayOfWeek.value)
         val limitSeconds = limitMinutes * 60L
 
+        val sessionLimitEnabled = prefs.getBoolean(KEY_SESSION_LIMIT_ENABLED, true)
+        val maxSessionSec = prefs.getInt(KEY_MAX_SESSION_MINUTES, 120).coerceIn(15, 240) * 60L
+        val breakDurationMs = prefs.getInt(KEY_BREAK_DURATION_MINUTES, 15).coerceIn(5, 60) * 60_000L
+
+        var breakEndsAtMs = prefs.getLong(KEY_BREAK_ENDS_EPOCH_MS, 0L)
+        if (breakEndsAtMs > 0L && nowEpochMs >= breakEndsAtMs) {
+            breakEndsAtMs = 0L
+            prefs.edit()
+                .putLong(KEY_BREAK_ENDS_EPOCH_MS, 0L)
+                .putLong(KEY_CONTINUOUS_WATCH_SEC, 0L)
+                .apply()
+        }
+
+        val effectiveContinuous = getEffectiveContinuousWatchSeconds(nowEpochMs) + pendingSeconds
+        if (sessionLimitEnabled && breakEndsAtMs == 0L && effectiveContinuous >= maxSessionSec) {
+            breakEndsAtMs = nowEpochMs + breakDurationMs
+            prefs.edit()
+                .putLong(KEY_BREAK_ENDS_EPOCH_MS, breakEndsAtMs)
+                .putLong(KEY_CONTINUOUS_WATCH_SEC, 0L)
+                .apply()
+        }
+
         val sleepPolicyEnabled = prefs.getBoolean(KEY_SLEEP_POLICY_ENABLED, true) &&
             prefs.getBoolean(KEY_SLEEP_ENABLED, true)
         val sleepStart = LocalTime.of(
@@ -201,8 +274,9 @@ class NativeControlStore(context: Context) {
 
         val sleepActive = sleepPolicyEnabled && isWithinWindow(now.toLocalTime(), sleepStart, sleepEnd)
         val limitReached = isLimitEnabled && usedSeconds >= limitSeconds
+        val breakActive = sessionLimitEnabled && breakEndsAtMs > nowEpochMs
 
-        if (!sleepActive && !limitReached) {
+        if (!sleepActive && !limitReached && !breakActive) {
             return NativeRestrictionStatus.Allowed
         }
 
@@ -213,19 +287,41 @@ class NativeControlStore(context: Context) {
                 if (sleepEndDt.isAfter(nextMidnight)) sleepEndDt else nextMidnight
             }
             sleepActive -> nextEndDateTime(now, sleepEnd)
-            else -> nextMidnight
+            limitReached -> nextMidnight
+            else -> ZonedDateTime.ofInstant(Instant.ofEpochMilli(breakEndsAtMs), now.zone)
+        }
+        if (breakActive) {
+            val breakEndDt = ZonedDateTime.ofInstant(Instant.ofEpochMilli(breakEndsAtMs), now.zone)
+            if (breakEndDt.isAfter(candidate)) {
+                candidate = breakEndDt
+            }
         }
         if (sleepPolicyEnabled && isWithinWindow(candidate.toLocalTime(), sleepStart, sleepEnd)) {
             candidate = nextEndDateTime(candidate, sleepEnd)
         }
 
+        val reason = when {
+            sleepActive -> NativeBlockReason.SLEEP_HOURS
+            limitReached -> NativeBlockReason.DAILY_LIMIT_REACHED
+            else -> NativeBlockReason.SESSION_BREAK
+        }
+
         return NativeRestrictionStatus.Blocked(
-            reason = if (sleepActive) NativeBlockReason.SLEEP_HOURS else NativeBlockReason.DAILY_LIMIT_REACHED,
+            reason = reason,
             usedSeconds = usedSeconds,
             limitSeconds = limitSeconds,
             isDailyLimitEnabled = isLimitEnabled,
             nextAvailableEpochMs = candidate.toInstant().toEpochMilli()
         )
+    }
+
+    private fun getEffectiveContinuousWatchSeconds(nowEpochMs: Long): Long {
+        val lastEnded = prefs.getLong(KEY_LAST_WATCH_ENDED_MS, 0L)
+        val breakMs = prefs.getInt(KEY_BREAK_DURATION_MINUTES, 15).coerceIn(5, 60) * 60_000L
+        if (lastEnded > 0L && (nowEpochMs - lastEnded) >= breakMs) {
+            return 0L
+        }
+        return prefs.getLong(KEY_CONTINUOUS_WATCH_SEC, 0L)
     }
 
     private fun limitMinutesForWeekday(weekday: Int): Int {
@@ -272,6 +368,12 @@ class NativeControlStore(context: Context) {
         private const val KEY_SLEEP_POLICY_ENABLED = "sleep_policy_enabled"
         private const val KEY_PIN_ENABLED = "pin_enabled"
         private const val KEY_STEALTH_MODE_ENABLED = "stealth_mode_enabled"
+        private const val KEY_SESSION_LIMIT_ENABLED = "session_limit_enabled"
+        private const val KEY_MAX_SESSION_MINUTES = "max_session_minutes"
+        private const val KEY_BREAK_DURATION_MINUTES = "break_duration_minutes"
+        private const val KEY_CONTINUOUS_WATCH_SEC = "continuous_watch_sec"
+        private const val KEY_LAST_WATCH_ENDED_MS = "last_watch_ended_ms"
+        private const val KEY_BREAK_ENDS_EPOCH_MS = "break_ends_epoch_ms"
         private const val KEY_SLEEP_START_H = "sleep_start_h"
         private const val KEY_SLEEP_START_M = "sleep_start_m"
         private const val KEY_SLEEP_END_H = "sleep_end_h"

@@ -125,6 +125,139 @@ class ScreenTimeSettingsScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: settings.isSessionLimitEnabled,
+                    onChanged: controller.setSessionLimitEnabled,
+                    title: const Text(
+                      'Continuous Watch & Break',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: const Text(
+                      'Pause YouTube for a mandatory break if watched too long in one stretch.',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Max Watch Before Break',
+                        style: Theme.of(context).textTheme.bodyLarge,
+                      ),
+                      Text(
+                        TimeFormatter.formatMinutes(settings.maxSessionMinutes),
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              color: colors.primary,
+                              fontWeight: FontWeight.bold,
+                            ),
+                      ),
+                    ],
+                  ),
+                  Slider(
+                    value: settings.maxSessionMinutes.toDouble(),
+                    min: ParentalSettings.minSessionMinutes.toDouble(),
+                    max: ParentalSettings.maxSessionMinutesLimit.toDouble(),
+                    divisions: (ParentalSettings.maxSessionMinutesLimit -
+                            ParentalSettings.minSessionMinutes) ~/
+                        15,
+                    onChanged: settings.isSessionLimitEnabled
+                        ? (v) {
+                            final snapped = (v / 15).round() * 15;
+                            controller.setMaxSessionMinutes(snapped);
+                          }
+                        : null,
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Range: 15m – 4h (default 2h)',
+                        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                      ),
+                      Row(
+                        children: [
+                          IconButton.filledTonal(
+                            onPressed: settings.isSessionLimitEnabled &&
+                                    settings.maxSessionMinutes >
+                                        ParentalSettings.minSessionMinutes
+                                ? () => controller.setMaxSessionMinutes(
+                                      settings.maxSessionMinutes - 15,
+                                    )
+                                : null,
+                            icon: const Icon(Icons.remove_rounded),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton.filledTonal(
+                            onPressed: settings.isSessionLimitEnabled &&
+                                    settings.maxSessionMinutes <
+                                        ParentalSettings.maxSessionMinutesLimit
+                                ? () => controller.setMaxSessionMinutes(
+                                      settings.maxSessionMinutes + 15,
+                                    )
+                                : null,
+                            icon: const Icon(Icons.add_rounded),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 24),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Mandatory Break Length',
+                        style: Theme.of(context).textTheme.bodyLarge,
+                      ),
+                      Text(
+                        TimeFormatter.formatMinutes(settings.breakDurationMinutes),
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              color: colors.secondary,
+                              fontWeight: FontWeight.bold,
+                            ),
+                      ),
+                    ],
+                  ),
+                  Slider(
+                    value: settings.breakDurationMinutes.toDouble(),
+                    min: ParentalSettings.minBreakMinutes.toDouble(),
+                    max: ParentalSettings.maxBreakMinutes.toDouble(),
+                    divisions: (ParentalSettings.maxBreakMinutes -
+                            ParentalSettings.minBreakMinutes) ~/
+                        5,
+                    onChanged: settings.isSessionLimitEnabled
+                        ? (v) {
+                            final snapped = (v / 5).round() * 5;
+                            controller.setBreakDurationMinutes(snapped);
+                          }
+                        : null,
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    children: [10, 15, 20, 30].map((mins) {
+                      return ChoiceChip(
+                        label: Text('${mins}m'),
+                        selected: settings.breakDurationMinutes == mins,
+                        onSelected: settings.isSessionLimitEnabled
+                            ? (_) => controller.setBreakDurationMinutes(mins)
+                            : null,
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
                     'Weekly Schedule',
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(

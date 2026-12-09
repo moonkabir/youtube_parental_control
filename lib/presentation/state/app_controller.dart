@@ -16,6 +16,9 @@ class AppController extends ChangeNotifier {
   static const _keyOnboardingDone = 'onboarding_completed';
   static const _keyThemeMode = 'theme_mode';
   static const _keyStealthMode = 'stealth_mode_enabled';
+  static const _keySessionLimitEnabled = 'session_limit_enabled';
+  static const _keyMaxSessionMinutes = 'max_session_minutes';
+  static const _keyBreakDurationMinutes = 'break_duration_minutes';
 
   final AppDatabase _db;
   final PinSecurityService _pinService;
@@ -42,6 +45,8 @@ class AppController extends ChangeNotifier {
   List<DailyUsageSummary> _topUsedDays = const [];
   List<UsageSession> _todaySessions = const [];
   RestrictionStatus _restrictionStatus = const RestrictionAllowed();
+  int _continuousWatchSeconds = 0;
+  int _breakEndsAtEpochMs = 0;
 
   StreamSubscription<int>? _usageSub;
   Timer? _refreshTimer;
@@ -69,6 +74,8 @@ class AppController extends ChangeNotifier {
   List<DailyUsageSummary> get topUsedDays => _topUsedDays;
   List<UsageSession> get todaySessions => _todaySessions;
   RestrictionStatus get restrictionStatus => _restrictionStatus;
+  int get continuousWatchSeconds => _continuousWatchSeconds;
+  int get breakEndsAtEpochMs => _breakEndsAtEpochMs;
   NativeControlBridge get bridge => _bridge;
 
   Future<void> initialize() async {
@@ -102,9 +109,27 @@ class AppController extends ChangeNotifier {
 
     final prefs = await SharedPreferences.getInstance();
     final stealthEnabled = prefs.getBool(_keyStealthMode) ?? true;
+    final sessionLimitEnabled = prefs.getBool(_keySessionLimitEnabled) ?? true;
+    final maxSessionMinutes = (prefs.getInt(_keyMaxSessionMinutes) ??
+            ParentalSettings.defaultMaxSessionMinutes)
+        .clamp(
+      ParentalSettings.minSessionMinutes,
+      ParentalSettings.maxSessionMinutesLimit,
+    );
+    final breakMinutes = (prefs.getInt(_keyBreakDurationMinutes) ??
+            ParentalSettings.defaultBreakMinutes)
+        .clamp(
+      ParentalSettings.minBreakMinutes,
+      ParentalSettings.maxBreakMinutes,
+    );
     final pinConfigured = await _pinService.hasPinConfigured();
     var loadedSettings = await _db.getParentalSettings();
-    loadedSettings = loadedSettings.copyWith(stealthModeEnabled: stealthEnabled);
+    loadedSettings = loadedSettings.copyWith(
+      stealthModeEnabled: stealthEnabled,
+      isSessionLimitEnabled: sessionLimitEnabled,
+      maxSessionMinutes: maxSessionMinutes,
+      breakDurationMinutes: breakMinutes,
+    );
     if (loadedSettings.isPinEnabled != pinConfigured) {
       loadedSettings = loadedSettings.copyWith(isPinEnabled: pinConfigured);
       await _db.saveParentalSettings(loadedSettings);
@@ -118,6 +143,8 @@ class AppController extends ChangeNotifier {
     // Pull authoritative native usage if available (Android Background/Accessibility)
     final nativeSnap = await _bridge.fetchUsageSnapshot();
     if (nativeSnap != null) {
+      _continuousWatchSeconds = nativeSnap.continuousWatchSeconds;
+      _breakEndsAtEpochMs = nativeSnap.breakEndsAtEpochMs;
       for (final entry in nativeSnap.dailyTotalsByDateIso.entries) {
         final dt = DateTime.tryParse(entry.key) ?? now;
         await _db.upsertDailyUsage(
@@ -152,6 +179,7 @@ class AppController extends ChangeNotifier {
       settings: _settings,
       sleepSchedule: _sleepSchedule,
       temporaryUnlock: _activeUnlock,
+      breakEndsAtEpochMs: _breakEndsAtEpochMs,
     );
 
     await _bridge.syncPolicy(
@@ -181,6 +209,35 @@ class AppController extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_keyStealthMode, enabled);
     _settings = _settings.copyWith(stealthModeEnabled: enabled);
+    await reloadAll();
+  }
+
+  Future<void> setSessionLimitEnabled(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keySessionLimitEnabled, enabled);
+    _settings = _settings.copyWith(isSessionLimitEnabled: enabled);
+    await reloadAll();
+  }
+
+  Future<void> setMaxSessionMinutes(int minutes) async {
+    final clamped = minutes.clamp(
+      ParentalSettings.minSessionMinutes,
+      ParentalSettings.maxSessionMinutesLimit,
+    );
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_keyMaxSessionMinutes, clamped);
+    _settings = _settings.copyWith(maxSessionMinutes: clamped);
+    await reloadAll();
+  }
+
+  Future<void> setBreakDurationMinutes(int minutes) async {
+    final clamped = minutes.clamp(
+      ParentalSettings.minBreakMinutes,
+      ParentalSettings.maxBreakMinutes,
+    );
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_keyBreakDurationMinutes, clamped);
+    _settings = _settings.copyWith(breakDurationMinutes: clamped);
     await reloadAll();
   }
 

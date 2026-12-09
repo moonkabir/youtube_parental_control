@@ -100,4 +100,42 @@ void main() {
     expect(result, isA<RestrictionTemporaryUnlockActive>());
     expect((result as RestrictionTemporaryUnlockActive).remainingSeconds, 600);
   });
+
+  test('blocks during mandatory continuous-watch break and unblocks after break ends', () {
+    final now = DateTime(2026, 12, 7, 16, 0);
+    final breakEndsMs = now.add(const Duration(minutes: 15)).millisecondsSinceEpoch;
+
+    final duringBreak = useCase.evaluate(
+      nowLocal: now,
+      todayUsedSeconds: 2 * 3600,
+      settings: const ParentalSettings(
+        defaultDailyLimitMinutes: 360,
+        isSessionLimitEnabled: true,
+        maxSessionMinutes: 120,
+        breakDurationMinutes: 15,
+      ),
+      sleepSchedule: const SleepSchedule(isEnabled: false),
+      breakEndsAtEpochMs: breakEndsMs,
+    );
+
+    expect(duringBreak, isA<RestrictionBlocked>());
+    final blocked = duringBreak as RestrictionBlocked;
+    expect(blocked.reason, BlockReason.sessionBreak);
+    expect(blocked.nextAvailableEpochMs, breakEndsMs);
+
+    final afterBreak = useCase.evaluate(
+      nowLocal: now.add(const Duration(minutes: 16)),
+      todayUsedSeconds: 2 * 3600,
+      settings: const ParentalSettings(
+        defaultDailyLimitMinutes: 360,
+        isSessionLimitEnabled: true,
+        maxSessionMinutes: 120,
+        breakDurationMinutes: 15,
+      ),
+      sleepSchedule: const SleepSchedule(isEnabled: false),
+      breakEndsAtEpochMs: breakEndsMs,
+    );
+
+    expect(afterBreak, isA<RestrictionAllowed>());
+  });
 }

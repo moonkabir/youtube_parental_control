@@ -2,6 +2,12 @@ class ParentalSettings {
   static const int minLimitMinutes = 15;
   static const int maxLimitMinutes = 720;
   static const int defaultLimitMinutes = 360;
+  static const int minSessionMinutes = 15;
+  static const int maxSessionMinutesLimit = 240;
+  static const int defaultMaxSessionMinutes = 120;
+  static const int minBreakMinutes = 5;
+  static const int maxBreakMinutes = 60;
+  static const int defaultBreakMinutes = 15;
 
   final bool isDailyLimitEnabled;
   final int defaultDailyLimitMinutes;
@@ -10,6 +16,9 @@ class ParentalSettings {
   final bool isSleepScheduleEnabled;
   final bool isPinEnabled;
   final bool stealthModeEnabled;
+  final bool isSessionLimitEnabled;
+  final int maxSessionMinutes;
+  final int breakDurationMinutes;
 
   const ParentalSettings({
     this.isDailyLimitEnabled = true,
@@ -18,6 +27,9 @@ class ParentalSettings {
     this.isSleepScheduleEnabled = true,
     this.isPinEnabled = false,
     this.stealthModeEnabled = true,
+    this.isSessionLimitEnabled = true,
+    this.maxSessionMinutes = defaultMaxSessionMinutes,
+    this.breakDurationMinutes = defaultBreakMinutes,
   });
 
   int limitMinutesForWeekday(int weekday) {
@@ -34,6 +46,9 @@ class ParentalSettings {
     bool? isSleepScheduleEnabled,
     bool? isPinEnabled,
     bool? stealthModeEnabled,
+    bool? isSessionLimitEnabled,
+    int? maxSessionMinutes,
+    int? breakDurationMinutes,
   }) {
     return ParentalSettings(
       isDailyLimitEnabled: isDailyLimitEnabled ?? this.isDailyLimitEnabled,
@@ -42,6 +57,9 @@ class ParentalSettings {
       isSleepScheduleEnabled: isSleepScheduleEnabled ?? this.isSleepScheduleEnabled,
       isPinEnabled: isPinEnabled ?? this.isPinEnabled,
       stealthModeEnabled: stealthModeEnabled ?? this.stealthModeEnabled,
+      isSessionLimitEnabled: isSessionLimitEnabled ?? this.isSessionLimitEnabled,
+      maxSessionMinutes: maxSessionMinutes ?? this.maxSessionMinutes,
+      breakDurationMinutes: breakDurationMinutes ?? this.breakDurationMinutes,
     );
   }
 

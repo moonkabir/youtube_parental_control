@@ -87,10 +87,10 @@ class BlockingActivity : Activity() {
         }
 
         val reasonBadge = TextView(this).apply {
-            text = if (reason == NativeBlockReason.SLEEP_HOURS) {
-                "YouTube is restricted during sleeping hours."
-            } else {
-                "Daily screen-time limit reached."
+            text = when (reason) {
+                NativeBlockReason.SLEEP_HOURS -> "YouTube is restricted during sleeping hours."
+                NativeBlockReason.DAILY_LIMIT_REACHED -> "Daily screen-time limit reached."
+                NativeBlockReason.SESSION_BREAK -> "Time for a break after continuous watching."
             }
             textSize = 14f
             setTypeface(null, Typeface.BOLD)

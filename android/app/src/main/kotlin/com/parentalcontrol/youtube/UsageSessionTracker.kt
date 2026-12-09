@@ -78,6 +78,7 @@ object UsageTrackerSingleton {
         val store = NativeControlStore(appCtx)
         val todayIso = LocalDate.now().toString()
         store.ensureDateInitialized(todayIso)
+        store.onYouTubeSessionStarted()
 
         isTracking = true
         activeDateIso = todayIso
@@ -153,6 +154,7 @@ object UsageTrackerSingleton {
             unpersistedSeconds += trailing
         }
         flushUnpersistedLocked(store)
+        store.onYouTubeSessionStopped()
         stopTickerOnlyLocked()
         val total = store.getTodayUsedSeconds(LocalDate.now().toString())
         mainHandler.post { onLiveUsageChanged?.invoke(total) }

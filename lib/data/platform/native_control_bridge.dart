@@ -9,11 +9,15 @@ class NativeUsageSnapshot {
   final int todayUsedSeconds;
   final Map<String, int> dailyTotalsByDateIso;
   final List<UsageSession> todaySessions;
+  final int continuousWatchSeconds;
+  final int breakEndsAtEpochMs;
 
   const NativeUsageSnapshot({
     required this.todayUsedSeconds,
     required this.dailyTotalsByDateIso,
     required this.todaySessions,
+    this.continuousWatchSeconds = 0,
+    this.breakEndsAtEpochMs = 0,
   });
 }
 
@@ -100,6 +104,9 @@ class NativeControlBridge {
       'isSleepScheduleEnabled': settings.isSleepScheduleEnabled,
       'isPinEnabled': settings.isPinEnabled,
       'stealthModeEnabled': settings.stealthModeEnabled,
+      'isSessionLimitEnabled': settings.isSessionLimitEnabled,
+      'maxSessionMinutes': settings.maxSessionMinutes,
+      'breakDurationMinutes': settings.breakDurationMinutes,
       'sleepStartHour': sleepSchedule.startHour,
       'sleepStartMinute': sleepSchedule.startMinute,
       'sleepEndHour': sleepSchedule.endHour,
@@ -147,6 +154,10 @@ class NativeControlBridge {
         todayUsedSeconds: (map['todayUsedSeconds'] as num?)?.toInt() ?? 0,
         dailyTotalsByDateIso: dailyTotals,
         todaySessions: sessions,
+        continuousWatchSeconds:
+            (map['continuousWatchSeconds'] as num?)?.toInt() ?? 0,
+        breakEndsAtEpochMs:
+            (map['breakEndsAtEpochMs'] as num?)?.toInt() ?? 0,
       );
     } catch (_) {
       return null;

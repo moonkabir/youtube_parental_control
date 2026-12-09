@@ -105,9 +105,14 @@ class BlockingScreen extends StatelessWidget {
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
-                      isSleep
-                          ? 'YouTube is restricted during sleeping hours.'
-                          : 'Daily screen-time limit reached.',
+                      switch (blockedStatus.reason) {
+                        BlockReason.sleepHours =>
+                          'YouTube is restricted during sleeping hours.',
+                        BlockReason.dailyLimitReached =>
+                          'Daily screen-time limit reached.',
+                        BlockReason.sessionBreak =>
+                          'Time for a break after continuous watching.',
+                      },
                       style: Theme.of(context).textTheme.labelLarge?.copyWith(
                             color: colors.onErrorContainer,
                           ),

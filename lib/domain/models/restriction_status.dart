@@ -1,6 +1,7 @@
 enum BlockReason {
   dailyLimitReached,
   sleepHours,
+  sessionBreak,
 }
 
 sealed class RestrictionStatus {

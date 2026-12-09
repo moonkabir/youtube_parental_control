@@ -172,6 +172,16 @@ class _DashboardScreenState extends State<DashboardScreen>
                         ),
                       ],
                     ),
+                    if (controller.settings.isSessionLimitEnabled) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        'Continuous watch: ${TimeFormatter.formatDuration(controller.continuousWatchSeconds)} / ${TimeFormatter.formatMinutes(controller.settings.maxSessionMinutes)} (${TimeFormatter.formatMinutes(controller.settings.breakDurationMinutes)} break)',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -327,9 +337,11 @@ class _StatusCard extends StatelessWidget {
           colors.errorContainer,
           colors.onErrorContainer,
           Icons.block_rounded,
-          reason == BlockReason.sleepHours
-              ? 'Blocked: Sleeping Hours'
-              : 'Blocked: Daily Limit Reached',
+          switch (reason) {
+            BlockReason.sleepHours => 'Blocked: Sleeping Hours',
+            BlockReason.dailyLimitReached => 'Blocked: Daily Limit Reached',
+            BlockReason.sessionBreak => 'Break Time: Mandatory Rest',
+          },
           'Next available: ${TimeFormatter.formatNextAvailable(nextAvailableEpochMs)}',
         ),
     };

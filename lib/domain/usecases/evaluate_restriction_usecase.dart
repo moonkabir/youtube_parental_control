@@ -12,6 +12,7 @@ class EvaluateRestrictionUseCase {
     required ParentalSettings settings,
     required SleepSchedule sleepSchedule,
     TemporaryUnlock? temporaryUnlock,
+    int breakEndsAtEpochMs = 0,
   }) {
     final nowEpochMs = nowLocal.millisecondsSinceEpoch;
 
@@ -29,8 +30,10 @@ class EvaluateRestrictionUseCase {
     final sleepActive = effectiveSleep.isWithinSleepHours(nowLocal);
     final limitReached =
         settings.isDailyLimitEnabled && todayUsedSeconds >= todayLimitSeconds;
+    final breakActive =
+        settings.isSessionLimitEnabled && breakEndsAtEpochMs > nowEpochMs;
 
-    if (!sleepActive && !limitReached) {
+    if (!sleepActive && !limitReached && !breakActive) {
       return const RestrictionAllowed();
     }
 
@@ -38,11 +41,17 @@ class EvaluateRestrictionUseCase {
       nowLocal: nowLocal,
       sleepActive: sleepActive,
       limitReached: limitReached,
+      breakActive: breakActive,
+      breakEndsAtEpochMs: breakEndsAtEpochMs,
       sleepSchedule: effectiveSleep,
     );
 
+    final reason = sleepActive
+        ? BlockReason.sleepHours
+        : (limitReached ? BlockReason.dailyLimitReached : BlockReason.sessionBreak);
+
     return RestrictionBlocked(
-      reason: sleepActive ? BlockReason.sleepHours : BlockReason.dailyLimitReached,
+      reason: reason,
       usedSeconds: todayUsedSeconds,
       limitSeconds: todayLimitSeconds,
       isDailyLimitEnabled: settings.isDailyLimitEnabled,
@@ -54,6 +63,8 @@ class EvaluateRestrictionUseCase {
     required DateTime nowLocal,
     required bool sleepActive,
     required bool limitReached,
+    required bool breakActive,
+    required int breakEndsAtEpochMs,
     required SleepSchedule sleepSchedule,
   }) {
     final nextMidnight = DateTime(nowLocal.year, nowLocal.month, nowLocal.day)
@@ -65,8 +76,17 @@ class EvaluateRestrictionUseCase {
       candidate = sleepEnd.isAfter(nextMidnight) ? sleepEnd : nextMidnight;
     } else if (sleepActive) {
       candidate = sleepSchedule.nextEndDateTime(nowLocal);
-    } else {
+    } else if (limitReached) {
       candidate = nextMidnight;
+    } else {
+      candidate = DateTime.fromMillisecondsSinceEpoch(breakEndsAtEpochMs);
+    }
+
+    if (breakActive) {
+      final breakEnd = DateTime.fromMillisecondsSinceEpoch(breakEndsAtEpochMs);
+      if (breakEnd.isAfter(candidate)) {
+        candidate = breakEnd;
+      }
     }
 
     if (sleepSchedule.isEnabled && sleepSchedule.isWithinSleepHours(candidate)) {
